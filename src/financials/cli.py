@@ -155,6 +155,10 @@ def build_parser() -> argparse.ArgumentParser:
                      help="only symbols whose entity has no current classification (nightly workflow)")  # fmt: skip
     fe = sub.add_parser("fetch-events", help="Reg. 30 structured event XBRL from the announcements RSS")
     fe.add_argument("--limit", type=int)
+    fe.add_argument("--url", help="one event file by URL (with --refetch: download again although vaulted, X366)")
+    fe.add_argument("--broadcast-utc", type=datetime.fromisoformat, help="with --url: the RSS pubDate of the event")
+    fe.add_argument("--refetch", action="store_true",
+                    help="X366: download --url again although vaulted (the archive served it empty)")  # fmt: skip
     fa = sub.add_parser("fetch-annual", help="Reg. 34 annual report XBRL (FY ending 2025 onwards)")
     fa.add_argument("symbols", nargs="*")
     fa.add_argument("--universe", choices=UNIVERSES)
@@ -995,7 +999,10 @@ def run_fetch(args, jobs: Jobs, db_path: Path, out) -> tuple[list[Path], list[st
         series = universe_series(db_path) if args.universe else {}
         staged, errors = jobs.classification(syms, series)
     elif args.cmd == "fetch-events":
-        staged += jobs.reg30_events(limit=args.limit)
+        if args.url:
+            staged += jobs.reg30_event(args.url, args.broadcast_utc, refetch=args.refetch)
+        else:
+            staged += jobs.reg30_events(limit=args.limit)
     elif args.cmd == "fetch-annual":
         staged, errors = jobs.discover(_symbols(args, db_path, args.symbols), ["annual"], events=False)
     elif args.cmd == "fetch-annual-reports":

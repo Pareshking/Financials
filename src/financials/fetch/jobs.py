@@ -515,6 +515,18 @@ class Jobs:
             )  # fmt: skip
         return out
 
+    def reg30_event(self, url: str, broadcast_ts: datetime | None = None, *, refetch: bool = False) -> list[Path]:
+        """One Reg. 30 event XBRL by URL; `refetch`: see `_get` (X322, extended to event files by X366). The broadcast
+        time is the RSS pubDate of the first fetch (the announcement time), passed in by the caller."""
+        if not url.rsplit("/", 1)[-1].startswith(EVENT_PREFIXES):
+            raise ValueError(f"not a Reg. 30 event file of a parsed family: {url}")
+        data = self._get(url, refetch=refetch)
+        src = "RSS_PUBDATE" if broadcast_ts else "UNKNOWN"
+        return [
+            stage_reg30_event(self.vault, self.stage_root, data=data, source_url=url, fetched_at=utc_now(),
+                              broadcast_ts=broadcast_ts, broadcast_ts_source=src)
+        ]  # fmt: skip
+
     def results_xbrl(
         self, url: str, broadcast_ts: datetime | None = None, source: str = "UNKNOWN", *, refetch: bool = False
     ) -> list[Path]:

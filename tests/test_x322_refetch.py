@@ -19,7 +19,8 @@ class Seq:
 
     def get(self, url, headers, timeout):
         self.calls += 1
-        return Response(200, self.bodies.pop(0), {"content-length": "0"})
+        body = self.bodies.pop(0)  # served with its own length (0 for the empty file, as observed); X362 checks it
+        return Response(200, body, {"content-length": str(len(body))})
 
 
 def test_vaulted_file_is_not_downloaded_again_unless_refetch_is_asked(tmp_path):
@@ -38,3 +39,27 @@ def test_vaulted_file_is_not_downloaded_again_unless_refetch_is_asked(tmp_path):
     assert len(lines) == 2  # both answers ledgered, in order
     assert jobs.vault.exists(f"e3/{EMPTY_SHA}.xml")  # the empty blob stays (append-only)
     assert jobs._get(URL) == b"<xbrl/>" and t.calls == 2  # the new blob is now the checkpoint
+
+
+def test_x366_an_event_file_served_empty_is_refetched_on_request_and_staged_again(tmp_path):
+    """X366: REG30_PARA_B_1252_WebXMLFile_20261211_152412906.xml was vaulted as 0 bytes on 2026-12-11 (PARSE_ERROR);
+    the archive later served 7,354 bytes. `fetch-events --url U --refetch` stages the new answer as a new filing,
+    keeping the RSS pubDate passed in; the empty blob and its filing stay."""
+    from datetime import datetime
+    from pathlib import Path
+
+    import pytest
+
+    url = "https://nsearchives.nseindia.com/corporate/xbrl/REG30_PARA_B_1252_WebXMLFile_20261211_152412906.xml"
+    body = Path("tests/fixtures/events/REG30_PARA_B_490_WebXMLFile_20261113_204423166.xml").read_bytes()
+    t = Seq(b"", body)
+    jobs = Jobs(PoliteFetcher(t, sleep=lambda s: None), Vault(tmp_path / "vault"), tmp_path / "staging")
+    ts = datetime(2026, 12, 11, 9, 54, 12)
+    first = jobs.reg30_event(url, ts)
+    again = jobs.reg30_event(url, ts)  # no re-download without the request
+    assert t.calls == 1 and first == again
+    second = jobs.reg30_event(url, ts, refetch=True)
+    assert t.calls == 2 and second != first  # new bytes: a new filing (invariant 2)
+    assert jobs.vault.exists(f"e3/{EMPTY_SHA}.xml")
+    with pytest.raises(ValueError):
+        jobs.reg30_event(URL)  # a results file is not an event file
